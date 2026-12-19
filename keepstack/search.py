@@ -35,6 +35,8 @@ def search(
     q: str = "",
     media_type: Optional[str] = None,
     tag: Optional[str] = None,
+    include_tags: Optional[list[str]] = None,
+    exclude_tags: Optional[list[str]] = None,
     collection_id: Optional[int] = None,
     status: str = "active",
     sort: str = "newest",
@@ -53,22 +55,37 @@ def search(
     join = ""
 
     if q.strip():
-        join += " JOIN asset_fts f ON f.rowid = a.id"
-        where.append("asset_fts MATCH ?")
-        params.append(_fts_query(q))
+        fts_query = _fts_query(q)
+        if fts_query:
+            join += " JOIN asset_fts f ON f.rowid = a.id"
+            where.append("asset_fts MATCH ?")
+            params.append(fts_query)
+        else:
+            # A nonblank query with no searchable tokens has no matches.
+            where.append("0")
     if media_type:
         where.append("a.media_type = ?")
         params.append(media_type)
-    if tag:
-        join += (" JOIN asset_tags at ON at.asset_id = a.id"
-                 " JOIN tags t ON t.id = at.tag_id AND t.name = ?")
-        params.append(tag.lower())
-    if collection_id:
-        join += " JOIN collection_assets ca ON ca.asset_id = a.id AND ca.collection_id = ?"
+
+    included = {t.strip().lower() for t in (include_tags or []) if t.strip()}
+    excluded = {t.strip().lower() for t in (exclude_tags or []) if t.strip()}
+    if tag and tag.strip():
+        included.add(tag.strip().lower())
+    for name in sorted(included):
+        where.append("EXISTS (SELECT 1 FROM asset_tags at JOIN tags t ON t.id = at.tag_id "
+                     "WHERE at.asset_id = a.id AND t.name = ?)")
+        params.append(name)
+    for name in sorted(excluded):
+        where.append("NOT EXISTS (SELECT 1 FROM asset_tags at JOIN tags t ON t.id = at.tag_id "
+                     "WHERE at.asset_id = a.id AND t.name = ?)")
+        params.append(name)
+    if collection_id is not None:
+        where.append("EXISTS (SELECT 1 FROM collection_assets ca "
+                     "WHERE ca.asset_id = a.id AND ca.collection_id = ?)")
         params.append(collection_id)
 
     where_sql = " AND ".join(where)
-    order = "bm25(asset_fts)" if q.strip() else SORTS.get(sort, SORTS["newest"])
+    order = SORTS.get(sort, SORTS["newest"]) + ", a.id ASC"
 
     total = conn.execute(
         f"SELECT COUNT(*) AS c FROM assets a{join} WHERE {where_sql}", params
