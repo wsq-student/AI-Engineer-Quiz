@@ -6,6 +6,7 @@ single-page web client is served from the ``web/`` directory at the root.
 """
 from __future__ import annotations
 
+import csv
 import io
 import ipaddress
 import json
@@ -191,6 +192,29 @@ def list_assets(
     return search.search(q=q, media_type=media_type, tag=tag, include_tags=include_tags,
                          exclude_tags=exclude_tags, collection_id=collection_id,
                          status=status, sort=sort, mode=mode, limit=limit, offset=offset)
+
+
+@app.get("/api/assets/export.csv")
+def export_assets(
+    q: str = "",
+    media_type: Optional[str] = None,
+    tag: Optional[str] = None,
+    include_tags: Optional[list[str]] = Query(None),
+    exclude_tags: Optional[list[str]] = Query(None),
+    collection_id: Optional[int] = None,
+    sort: str = "newest",
+    user: dict = Depends(require_user),
+):
+    rows = search.export_rows(q=q, media_type=media_type, tag=tag, include_tags=include_tags,
+                              exclude_tags=exclude_tags, collection_id=collection_id, sort=sort)
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["uuid", "title", "description", "filename", "media_type", "tags", "created_at"])
+    for asset, tags in rows:
+        writer.writerow([asset["uuid"], asset["title"], asset["description"], asset["filename"],
+                         asset["media_type"], json.dumps(tags, ensure_ascii=False), asset["created_at"]])
+    return Response(content=output.getvalue().encode("utf-8-sig"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="assets.csv"'})
 
 
 def _get_asset_or_404(uuid: str) -> dict:

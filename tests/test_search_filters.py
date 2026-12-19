@@ -1,3 +1,6 @@
+import csv
+import io
+import json
 import sqlite3
 
 import pytest
@@ -10,7 +13,7 @@ from keepstack.db import SCHEMA
 
 @pytest.fixture
 def catalog(monkeypatch):
-    conn = sqlite3.connect(':memory:')
+    conn = sqlite3.connect(':memory:', check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     monkeypatch.setattr(search, 'get_conn', lambda: conn)
@@ -61,3 +64,34 @@ def test_api_rejects_invalid_pagination_and_accepts_repeated_tags(monkeypatch):
         assert calls[0]['exclude_tags'] == ['internal']
     finally:
         app.dependency_overrides.pop(require_user, None)
+
+
+def test_csv_export_matches_all_pages_and_preserves_special_fields(catalog):
+    catalog.execute('UPDATE assets SET title=?, description=? WHERE id=1',
+                    ('中文, "标题"', '第一行\n第二行, "引用"'))
+    catalog.execute('INSERT INTO tags (name) VALUES (?)', ('中文,标签',))
+    catalog.execute('INSERT INTO asset_tags (asset_id, tag_id) SELECT 1, id FROM tags WHERE name=?', ('中文,标签',))
+    app.dependency_overrides[require_user] = lambda: {'id': 1}
+    try:
+        client = TestClient(app)
+        params = [('include_tags', 'approved'), ('exclude_tags', 'internal'), ('sort', 'oldest')]
+        page1 = client.get('/api/assets', params=params + [('limit', 1), ('offset', 0)]).json()
+        page2 = client.get('/api/assets', params=params + [('limit', 1), ('offset', 1)]).json()
+        page3 = client.get('/api/assets', params=params + [('limit', 1), ('offset', 2)]).json()
+        response = client.get('/api/assets/export.csv', params=params)
+        assert response.status_code == 200
+        assert response.content.startswith(b'\xef\xbb\xbf')
+        rows = list(csv.DictReader(io.StringIO(response.content.decode('utf-8-sig'), newline='')))
+        assert [r['uuid'] for r in rows] == [p['items'][0]['uuid'] for p in (page1, page2, page3)]
+        assert rows[0]['title'] == '中文, "标题"'
+        assert rows[0]['description'] == '第一行\n第二行, "引用"'
+        assert '中文,标签' in json.loads(rows[0]['tags'])
+        empty = client.get('/api/assets/export.csv', params={'include_tags': 'absent'})
+        assert list(csv.reader(io.StringIO(empty.content.decode('utf-8-sig')))) == [
+            ['uuid', 'title', 'description', 'filename', 'media_type', 'tags', 'created_at']]
+    finally:
+        app.dependency_overrides.pop(require_user, None)
+
+
+def test_csv_export_requires_login():
+    assert TestClient(app).get('/api/assets/export.csv').status_code == 401

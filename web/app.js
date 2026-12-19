@@ -93,13 +93,31 @@ async function loadCollectionOptions() {
   } catch { toast("Could not load collections", "err"); }
 }
 
-async function loadLibrary() {
-  const request = ++libraryRequest;
-  const p = new URLSearchParams({ q: state.q, sort: state.sort, mode: "keyword", limit: String(PAGE_SIZE), offset: String(state.page * PAGE_SIZE) });
+function searchParams() {
+  const p = new URLSearchParams({ q: state.q, sort: state.sort });
   if (state.media) p.set("media_type", state.media);
   if (state.collection) p.set("collection_id", state.collection);
   state.includeTags.forEach(tag => p.append("include_tags", tag));
   state.excludeTags.forEach(tag => p.append("exclude_tags", tag));
+  return p;
+}
+
+$("#export-csv").addEventListener("click", async () => {
+  const button = $("#export-csv"); button.disabled = true;
+  try {
+    const response = await api("/api/assets/export.csv?" + searchParams().toString());
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a"); link.href = url; link.download = "assets.csv";
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch { toast("Could not download CSV. Please try again.", "err"); }
+  finally { button.disabled = false; }
+});
+
+async function loadLibrary() {
+  const request = ++libraryRequest;
+  const p = searchParams();
+  p.set("mode", "keyword"); p.set("limit", String(PAGE_SIZE)); p.set("offset", String(state.page * PAGE_SIZE));
   const summary = [];
   if (state.q.trim()) summary.push("Keyword: " + state.q);
   if (state.media) summary.push("Type: " + state.media);

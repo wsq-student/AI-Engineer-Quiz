@@ -30,26 +30,8 @@ def _fts_query(q: str) -> str:
     return " ".join(f'"{t}"*' for t in terms)
 
 
-def search(
-    *,
-    q: str = "",
-    media_type: Optional[str] = None,
-    tag: Optional[str] = None,
-    include_tags: Optional[list[str]] = None,
-    exclude_tags: Optional[list[str]] = None,
-    collection_id: Optional[int] = None,
-    status: str = "active",
-    sort: str = "newest",
-    mode: str = "keyword",
-    limit: int = 60,
-    offset: int = 0,
-) -> dict:
-    conn = get_conn()
-
-    # Semantic mode ranks the candidate pool by embedding similarity.
-    if mode == "semantic" and q.strip():
-        return _semantic_search(q, media_type, status, limit, offset)
-
+def _keyword_filter(q, media_type, tag, include_tags, exclude_tags, collection_id, status, sort):
+    """Build one shared filter and order for the list and export."""
     where = ["a.status = ?"]
     params: list = [status]
     join = ""
@@ -87,6 +69,32 @@ def search(
     where_sql = " AND ".join(where)
     order = SORTS.get(sort, SORTS["newest"]) + ", a.id ASC"
 
+    return join, where_sql, params, order
+
+
+def search(
+    *,
+    q: str = "",
+    media_type: Optional[str] = None,
+    tag: Optional[str] = None,
+    include_tags: Optional[list[str]] = None,
+    exclude_tags: Optional[list[str]] = None,
+    collection_id: Optional[int] = None,
+    status: str = "active",
+    sort: str = "newest",
+    mode: str = "keyword",
+    limit: int = 60,
+    offset: int = 0,
+) -> dict:
+    conn = get_conn()
+
+    # Semantic mode ranks the candidate pool by embedding similarity.
+    if mode == "semantic" and q.strip():
+        return _semantic_search(q, media_type, status, limit, offset)
+
+    join, where_sql, params, order = _keyword_filter(
+        q, media_type, tag, include_tags, exclude_tags, collection_id, status, sort)
+
     total = conn.execute(
         f"SELECT COUNT(*) AS c FROM assets a{join} WHERE {where_sql}", params
     ).fetchone()["c"]
@@ -103,6 +111,27 @@ def search(
         "facets": _facets(status),
         "mode": mode,
     }
+
+
+def export_rows(*, q="", media_type=None, tag=None, include_tags=None, exclude_tags=None,
+                collection_id=None, sort="newest"):
+    """Return all matching active assets in the same order as keyword search."""
+    conn = get_conn()
+    join, where_sql, params, order = _keyword_filter(
+        q, media_type, tag, include_tags, exclude_tags, collection_id, "active", sort)
+    rows = conn.execute(
+        f"SELECT a.id, a.uuid, a.title, a.description, a.filename, a.media_type, a.created_at "
+        f"FROM assets a{join} WHERE {where_sql} ORDER BY {order}", params).fetchall()
+    tags_by_id = {row["id"]: [] for row in rows}
+    ids = list(tags_by_id)
+    for offset in range(0, len(ids), 500):
+        chunk = ids[offset:offset + 500]
+        placeholders = ",".join("?" for _ in chunk)
+        for tag_row in conn.execute(
+            f"SELECT at.asset_id, t.name FROM asset_tags at JOIN tags t ON t.id = at.tag_id "
+            f"WHERE at.asset_id IN ({placeholders}) ORDER BY t.name", chunk):
+            tags_by_id[tag_row["asset_id"]].append(tag_row["name"])
+    return [(dict(row), tags_by_id[row["id"]]) for row in rows]
 
 
 def _semantic_search(q, media_type, status, limit, offset) -> dict:
