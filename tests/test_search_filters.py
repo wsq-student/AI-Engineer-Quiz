@@ -95,3 +95,34 @@ def test_csv_export_matches_all_pages_and_preserves_special_fields(catalog):
 
 def test_csv_export_requires_login():
     assert TestClient(app).get('/api/assets/export.csv').status_code == 401
+
+
+def test_edits_update_search_and_export(catalog, monkeypatch):
+    import importlib
+    from keepstack import audit, db, ingest
+    app_module = importlib.import_module('keepstack.app')
+    original_require_user = app_module.require_user
+    user = {'id': None, 'username': 'test-admin', 'role': 'admin'}
+    for module in (app_module, db, ingest, audit):
+        monkeypatch.setattr(module, 'get_conn', lambda: catalog)
+    monkeypatch.setattr(app_module, 'require_user', lambda request: user)
+    app.dependency_overrides[original_require_user] = lambda: user
+    try:
+        client = TestClient(app)
+        updated = client.patch('/api/assets/1', json={'title': 'Newtitle', 'description': 'Newdescription'})
+        assert updated.status_code == 200, updated.text
+        assert client.post('/api/assets/1/tags', json={'name': 'Newtag'}).status_code == 200
+        for keyword in ('newtitle', 'newdescription', 'newtag'):
+            result = client.get('/api/assets', params={'q': keyword}).json()
+            assert [item['uuid'] for item in result['items']] == ['1']
+        response = client.get('/api/assets/export.csv', params={'include_tags': 'newtag'})
+        rows = list(csv.DictReader(io.StringIO(response.content.decode('utf-8-sig'))))
+        assert len(rows) == 1 and rows[0]['title'] == 'Newtitle'
+        assert rows[0]['description'] == 'Newdescription' and 'newtag' in json.loads(rows[0]['tags'])
+        assert client.delete('/api/assets/1/tags/newtag').status_code == 200
+        assert client.get('/api/assets', params={'q': 'newtag'}).json()['total'] == 0
+        assert client.get('/api/assets', params={'include_tags': 'newtag'}).json()['total'] == 0
+        assert len(list(csv.DictReader(io.StringIO(client.get('/api/assets/export.csv',
+            params={'include_tags': 'newtag'}).content.decode('utf-8-sig'))))) == 0
+    finally:
+        app.dependency_overrides.pop(original_require_user, None)
