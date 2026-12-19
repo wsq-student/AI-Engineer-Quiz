@@ -50,6 +50,29 @@ def test_stable_pagination_with_equal_times_and_keyword(catalog):
     assert [x['uuid'] for x in first['items'] + second['items']] == ['1', '2', '3', '4']
 
 
+def test_keyword_uses_requested_time_order_and_excludes_inactive(catalog):
+    catalog.execute("UPDATE assets SET created_at='2023' WHERE id=2")
+    catalog.execute("UPDATE assets SET created_at='2027' WHERE id=3")
+    catalog.execute("UPDATE assets SET status='deleted' WHERE id=4")
+    oldest = search.search(q='harbor', sort='oldest')
+    newest = search.search(q='harbor', sort='newest')
+    assert [a['uuid'] for a in oldest['items']] == ['2', '1', '3']
+    assert [a['uuid'] for a in newest['items']] == ['3', '1', '2']
+    assert [a['uuid'] for a, _ in search.export_rows(q='harbor', sort='newest')] == ['3', '1', '2']
+
+
+def test_export_includes_results_beyond_maximum_list_page(catalog):
+    for i in range(5, 211):
+        catalog.execute('''INSERT INTO assets (id, uuid, sha256, filename, title, media_type, storage_key,
+                        created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'image', ?, '2025', '2025')''',
+                        (i, str(i), str(i), f'{i}.jpg', f'harbor {i}', str(i)))
+    first = search.search(sort='oldest', limit=200, offset=0)
+    second = search.search(sort='oldest', limit=200, offset=200)
+    exported = search.export_rows(sort='oldest')
+    assert first['total'] == 210 and len(first['items']) == 200 and len(second['items']) == 10
+    assert [asset['uuid'] for asset, _ in exported] == [a['uuid'] for a in first['items'] + second['items']]
+
+
 def test_api_rejects_invalid_pagination_and_accepts_repeated_tags(monkeypatch):
     from keepstack.app import search as search_module
     calls = []
