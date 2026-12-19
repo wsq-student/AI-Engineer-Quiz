@@ -42,5 +42,5 @@ uv run --no-sync python -m pytest -q -rs -p no:cacheprovider
 ## 交付信息
 
 Fork: https://github.com/wsq-student/AI-Engineer-Quiz  
-分支: `codex/asset-search-export`  
+分支: `wsq/asset-search-export`  
 最终提交 SHA 可在仓库运行 `git rev-parse HEAD` 获取。
