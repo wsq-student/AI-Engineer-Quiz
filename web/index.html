@@ -33,7 +33,6 @@
         <input id="search" placeholder="Search assets, tags, metadata...">
         <select id="search-mode" title="Search mode">
           <option value="keyword">Keyword</option>
-          <option value="semantic">Semantic</option>
         </select>
       </div>
       <div class="topbar-right">
@@ -57,11 +56,11 @@
 
         <div id="facets" class="facets">
           <div class="facet-group">
-            <h4>Media type</h4>
+            <h4>Media type <small>(all active assets)</small></h4>
             <ul id="facet-media"></ul>
           </div>
           <div class="facet-group">
-            <h4>Top tags</h4>
+            <h4>Top tags <small>(all active assets)</small></h4>
             <ul id="facet-tags"></ul>
           </div>
         </div>
@@ -72,7 +71,7 @@
           <div class="view-head">
             <h2 id="result-title">Library</h2>
             <div class="view-controls">
-              <span id="active-filter" class="chip hidden"></span>
+              <button id="active-filter" class="btn" type="button">Clear filters</button>
               <select id="sort">
                 <option value="newest">Newest</option>
                 <option value="oldest">Oldest</option>
@@ -81,8 +80,16 @@
               </select>
             </div>
           </div>
+          <div class="search-filters">
+            <label>Collection<select id="filter-collection"><option value="">All collections</option></select></label>
+            <label>Include all tags <small>(one per line)</small><textarea id="include-tags" rows="2" placeholder="approved&#10;campaign"></textarea></label>
+            <label>Exclude any tags <small>(one per line)</small><textarea id="exclude-tags" rows="2" placeholder="internal"></textarea></label>
+          </div>
+          <p id="filter-summary" class="muted" aria-live="polite"></p>
+          <p id="library-status" class="muted" role="status" aria-live="polite"></p>
           <div id="grid" class="grid"></div>
-          <div id="empty" class="empty hidden">No assets yet. Click Upload to get started.</div>
+          <div id="empty" class="empty hidden">No assets match the current filters.</div>
+          <div class="pagination"><button class="btn" id="prev-page" type="button">Previous</button><span id="page-info"></span><button class="btn" id="next-page" type="button">Next</button></div>
         </div>
 
         <div id="view-collections" class="view hidden">

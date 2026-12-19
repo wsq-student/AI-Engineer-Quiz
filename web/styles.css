@@ -226,3 +226,9 @@ button, input, select { font-family: inherit; font-size: inherit; }
   .layout { grid-template-columns: 1fr; }
   .sidebar { display: none; }
 }
+
+.search-filters { display: flex; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s2); }
+.search-filters label { display: flex; flex-direction: column; gap: 4px; min-width: 190px; flex: 1; color: var(--muted); font-size: 13px; }
+.search-filters textarea, .search-filters select { font: inherit; color: var(--text); border: 1px solid var(--base-3); background: var(--base-1); border-radius: var(--radius-sm); padding: var(--s1); min-height: 42px; }
+.pagination { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s3); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
